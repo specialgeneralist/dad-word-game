@@ -173,11 +173,21 @@ function speak(text){
   if(tts){tts.speak(text,{language:'en',rate:.85}).catch(()=>webSpeak(text));return}
   webSpeak(text);
 }
+/* 맥의 Albert, Bad News, Zarvox 같은 장난 음성을 피하고 자연스러운 영어 음성을 고른다 */
+const ODD=/albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|deranged|hysterical|pipe|junior|ralph|fred|kathy|grandma|grandpa|rocko|shelley|flo|eddy|reed|sandy/i;
+const GOOD=['Samantha','Google US English','Microsoft Aria','Microsoft Jenny','Microsoft Guy','Ava','Allison','Susan','Alex','Karen','Daniel','Moira','Tessa','Serena','Google UK English Female'];
+function pickVoice(){
+  const vs=(speechSynthesis.getVoices()||[]).filter(v=>/^en/i.test(v.lang)&&!ODD.test(v.name));
+  if(!vs.length)return null;
+  const score=v=>{const g=GOOD.findIndex(n=>v.name.startsWith(n));let s=g<0?50:g;if(/premium|enhanced|natural|neural/i.test(v.name))s-=30;if(!/^en(-|_)US/i.test(v.lang))s+=5;return s};
+  return vs.sort((a,b)=>score(a)-score(b))[0];
+}
+try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices()}catch(e){}
 function webSpeak(text){
   try{
     if('speechSynthesis' in window&&speechSynthesis.getVoices){
       speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.85;
-      const v=speechSynthesis.getVoices().find(v=>/^en(-|_)US/i.test(v.lang));if(v)u.voice=v;
+      const v=pickVoice();if(v)u.voice=v;
       speechSynthesis.speak(u);return;
     }
   }catch(e){}
