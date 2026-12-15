@@ -110,7 +110,7 @@ h3{font-size:19px;margin:4px 0 8px}
 </style>
 </head>
 <body>
-<script src="config.js?v=3" onerror="0"></script>
+<script src="config.js?v=4" onerror="0"></script>
 <script>if(window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.apiKey){for(const n of['app','auth','firestore'])document.write('<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-'+n+'-compat.js"><\/script>')}</script>
 <div id="app"><p class="center" style="padding-top:40vh">불러오는 중...</p></div>
 <script>
@@ -176,13 +176,19 @@ function speak(text){
 /* 맥의 Albert, Bad News, Zarvox 같은 장난 음성을 피하고 자연스러운 영어 음성을 고른다 */
 const ODD=/albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|deranged|hysterical|pipe|junior|ralph|fred|kathy|grandma|grandpa|rocko|shelley|flo|eddy|reed|sandy/i;
 const GOOD=['Samantha','Google US English','Microsoft Aria','Microsoft Jenny','Microsoft Guy','Ava','Allison','Susan','Alex','Karen','Daniel','Moira','Tessa','Serena','Google UK English Female'];
+function enVoices(){return (speechSynthesis.getVoices()||[]).filter(v=>/^en/i.test(v.lang.replace('_','-'))&&!ODD.test(v.name))}
 function pickVoice(){
-  const vs=(speechSynthesis.getVoices()||[]).filter(v=>/^en/i.test(v.lang)&&!ODD.test(v.name));
-  if(!vs.length)return null;
+  const vs=enVoices();if(!vs.length)return null;
+  let saved='';try{saved=localStorage.getItem(LK+'voice')||''}catch(e){}
+  const sv=saved&&vs.find(v=>v.name===saved);if(sv)return sv;
   const score=v=>{const g=GOOD.findIndex(n=>v.name.startsWith(n));let s=g<0?50:g;if(/premium|enhanced|natural|neural/i.test(v.name))s-=30;if(!/^en(-|_)US/i.test(v.lang))s+=5;return s};
   return vs.sort((a,b)=>score(a)-score(b))[0];
 }
 let voicesReady=Promise.resolve();try{voicesReady=new Promise(r=>{const ok=()=>{if(speechSynthesis.getVoices().length)r()};ok();speechSynthesis.onvoiceschanged=ok;setTimeout(r,2000)})}catch(e){}
+function curVoiceName(){try{const v=pickVoice();return v?`${v.name} (${v.lang})`:'영어 목소리를 찾지 못함'}catch(e){return '없음'}}
+function voiceOpts(){let saved='';try{saved=localStorage.getItem(LK+'voice')||''}catch(e){}
+  try{return enVoices().map(v=>`<option value="${esc(v.name)}" ${v.name===saved?'selected':''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('')}catch(e){return ''}}
+document.addEventListener('change',e=>{if(e.target.id!=='vsel')return;try{localStorage.setItem(LK+'voice',e.target.value)}catch(err){}const n=$('#vnow');if(n)n.textContent=curVoiceName();speak('Can I borrow your pen?')});
 function webSpeak(text){
   try{
     if('speechSynthesis' in window&&speechSynthesis.getVoices){
@@ -386,6 +392,10 @@ function dadpanel(){
     <form id="adj" class="row"><input class="field" id="adjAmt" type="number" inputmode="numeric" placeholder="예: 300 또는 -100" required><input class="field" id="adjWhy" placeholder="사유" required style="flex:2"><button class="big b" style="margin:0;font-size:18px;min-height:48px" type="submit">기록</button></form></div>
     <div class="card"><h3>아이 이름</h3><form id="nm" class="row"><input class="field" id="nmv" value="${esc(S.settings?.childName||'')}" placeholder="아이 이름" style="flex:2"><button class="big b" style="margin:0;font-size:18px;min-height:48px" type="submit">저장</button></form><p class="muted">홈 화면 인사말에 쓰여요.</p></div>
     ${mode==='firebase'?`<div class="card"><h3>로그인</h3><p class="muted">${esc(firebase.auth().currentUser?.email||'')} 계정으로 들어와 있어요.</p><button class="ghost" data-act="logout">로그아웃</button></div>`:''}
+    <div class="card"><h3>발음 목소리 (이 기기)</h3><p class="muted">지금 쓰는 목소리: <b id="vnow">${esc(curVoiceName())}</b></p>
+    <select class="field" id="vsel"><option value="">자동으로 고르기</option>${voiceOpts()}</select>
+    <p><button class="ghost" data-act="say" data-t="Can I borrow your pen?">▶ 들어 보기</button></p>
+    <p class="muted">기기마다 따로 정해요. 서우 폰에서도 아빠 화면에 들어가 바꿀 수 있어요.</p></div>
     <div class="card"><h3>기록 백업·가져오기</h3><p class="muted">백업은 모든 기록을 글자로 복사해요. 가져오기는 복사해 둔 기록을 붙여 넣어 합쳐요.</p>
     <div class="row"><button class="ghost" data-act="export">백업 복사</button><button class="ghost" data-act="import">가져오기</button></div></div>
     <div class="card"><h3>PIN 바꾸기</h3><button class="ghost" data-act="resetpin">새 PIN 정하기</button></div>
