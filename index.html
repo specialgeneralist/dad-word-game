@@ -110,7 +110,7 @@ h3{font-size:19px;margin:4px 0 8px}
 </style>
 </head>
 <body>
-<script src="config.js?v=2" onerror="0"></script>
+<script src="config.js?v=3" onerror="0"></script>
 <script>if(window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.apiKey){for(const n of['app','auth','firestore'])document.write('<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-'+n+'-compat.js"><\/script>')}</script>
 <div id="app"><p class="center" style="padding-top:40vh">불러오는 중...</p></div>
 <script>
@@ -182,13 +182,13 @@ function pickVoice(){
   const score=v=>{const g=GOOD.findIndex(n=>v.name.startsWith(n));let s=g<0?50:g;if(/premium|enhanced|natural|neural/i.test(v.name))s-=30;if(!/^en(-|_)US/i.test(v.lang))s+=5;return s};
   return vs.sort((a,b)=>score(a)-score(b))[0];
 }
-try{speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices()}catch(e){}
+let voicesReady=Promise.resolve();try{voicesReady=new Promise(r=>{const ok=()=>{if(speechSynthesis.getVoices().length)r()};ok();speechSynthesis.onvoiceschanged=ok;setTimeout(r,2000)})}catch(e){}
 function webSpeak(text){
   try{
     if('speechSynthesis' in window&&speechSynthesis.getVoices){
-      speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.85;
-      const v=pickVoice();if(v)u.voice=v;
-      speechSynthesis.speak(u);return;
+      const go=()=>{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.85;
+        const v=pickVoice();if(v)u.voice=v;speechSynthesis.speak(u)};
+      if(pickVoice())go();else voicesReady.then(go);return;
     }
   }catch(e){}
   toast('소리를 낼 수 없어요. 휴대폰 무음 모드를 확인해 주세요.');
