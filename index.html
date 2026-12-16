@@ -110,7 +110,7 @@ h3{font-size:19px;margin:4px 0 8px}
 </style>
 </head>
 <body>
-<script src="config.js?v=5" onerror="0"></script>
+<script src="config.js?v=4" onerror="0"></script>
 <script>if(window.FIREBASE_CONFIG&&window.FIREBASE_CONFIG.apiKey){for(const n of['app','auth','firestore'])document.write('<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-'+n+'-compat.js"><\/script>')}</script>
 <div id="app"><p class="center" style="padding-top:40vh">불러오는 중...</p></div>
 <script>
@@ -518,20 +518,11 @@ async function boot(){
   render();
   let last=today();setInterval(()=>{if(today()!==last){last=today();if(view==='home')render()}},60000);
 }
-const KID_DOMAIN='@kids.dadword.app';
 function loginScreen(){
-  return `<header>${img('icon','')}<h1>아빠 영어 단어</h1></header>`+hero('hello','안녕! 아이디와 비밀번호를 넣어 줘.')+`<div class="card">
-  <form id="plogin"><label class="muted" for="lid">아이디</label><input class="field" id="lid" autocomplete="username" autocapitalize="off" spellcheck="false" required>
-  <label class="muted" for="lpw" style="display:block;margin-top:8px">비밀번호</label><input class="field" id="lpw" type="password" autocomplete="current-password" required>
-  <button class="big g" type="submit">들어가기</button></form><p id="lerr" class="err center"></p></div>
-  <p class="center"><button class="ghost" id="glogin">아빠는 구글로 로그인</button></p>
-  <p class="center muted">처음 한 번만 로그인하면 다음부터는 바로 들어가요.</p>`;
+  return `<header>${img('icon','')}<h1>아빠 영어 단어</h1></header>`+hero('hello','안녕! 구글 계정으로 들어와 줘.')+`<div class="card center">
+  <button class="big b" id="glogin">구글로 로그인</button><p id="lerr" class="err"></p>
+  <p class="muted">아빠가 허락한 구글 계정만 들어올 수 있어요. 처음 한 번만 하면 돼요.</p></div>`;
 }
-document.addEventListener('submit',async e=>{if(e.target.id!=='plogin')return;e.preventDefault();
-  let id=$('#lid').value.trim().toLowerCase();const pw=$('#lpw').value;if(!id.includes('@'))id+=KID_DOMAIN;
-  const m=$('#lerr');m.textContent='확인 중...';
-  try{await firebase.auth().signInWithEmailAndPassword(id,pw);location.reload()}
-  catch(err){console.error(err);m.textContent=/invalid|wrong-password|user-not-found/.test(err.code||'')?'아이디나 비밀번호가 맞지 않아요.':/too-many/.test(err.code||'')?'여러 번 틀렸어요. 조금 뒤에 다시 해 주세요.':'로그인하지 못했어요. 인터넷을 확인해 주세요.'}});
 document.addEventListener('click',async e=>{if(!e.target.closest('#glogin'))return;
   const pr=new firebase.auth.GoogleAuthProvider();pr.setCustomParameters({prompt:'select_account'});
   try{await firebase.auth().signInWithPopup(pr);location.reload()}
