@@ -119,8 +119,8 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won=n=>(n||0).toLocaleString('ko-KR')+'원';
 const POS={n:'명사',v:'동사',adj:'형용사',adv:'부사'};
-const RULE={learn:50,attend:10,meaning:[50,30,10],spell:[100,50,30],payoutUnit:5000};
-const KIND={learn:'단어 배우기',attend:'출석',meaning:'뜻 테스트',spell:'스펠링 테스트',payout:'환급 지급',adjust:'아빠 조정'};
+const RULE={learn:50,attend:10,attendStep:5,event:200,eventN:10,eventSec:20,meaning:[50,30,10],spell:[100,50,30],payoutUnit:5000};
+const KIND={learn:'단어 배우기',attend:'출석',meaning:'뜻 테스트',spell:'스펠링 테스트',payout:'환급 지급',adjust:'아빠 조정',event:'월말 스펠링 이벤트'};
 const kst=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul'}).format(d);
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -145,7 +145,7 @@ async function put(p,d){
 }
 
 /* ---------- 상태 ---------- */
-let W=[];const S={days:{},ledger:{},reqs:{},settings:null};
+let W=[];const S={days:{},ledger:{},reqs:{},events:{},settings:null};
 let view='home',ctx={};
 const today=()=>kst();
 const bal=()=>Object.values(S.ledger).filter(e=>!e.voided).reduce((a,e)=>a+e.amount,0);
@@ -160,9 +160,17 @@ const NAME=()=>S.settings?.childName||'친구';
 const pending=()=>Object.values(S.reqs).find(r=>r.status==='pending');
 
 async function saveDay(d){S.days[d.date]=d;await put('days/'+d.date,d)}
+/* 연속 출석: 10원부터 하루에 5원씩, 매월 1일에 다시 10원 */
+function monthRun(d){let n=0,x=addDays(d,-1);while(x.slice(0,7)===d.slice(0,7)&&attended(x)){n++;x=addDays(x,-1)}return n}
+const attendAmt=(d=today())=>RULE.attend+RULE.attendStep*monthRun(d);
+/* 월말 이벤트: 매달 마지막 금요일 */
+function lastFriday(ym){const y=+ym.slice(0,4),m=+ym.slice(5,7);const last=new Date(Date.UTC(y,m,0));const back=(last.getUTCDay()-5+7)%7;last.setUTCDate(last.getUTCDate()-back);return last.toISOString().slice(0,10)}
+function nextEventDay(){const t=today();let ym=t.slice(0,7);let d=lastFriday(ym);if(d<t){const n=new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7),1)).toISOString().slice(0,7);d=lastFriday(n)}return d}
+const isEventDay=()=>lastFriday(today().slice(0,7))===today();
 async function give(kind,amount,note){
   const id=today()+'-'+kind;
   if(S.ledger[id]||amount<=0)return 0;
+  if(kind.startsWith('ev'))kind='event';
   const e={id,date:today(),kind,amount,note:note||'',at:Date.now()};
   S.ledger[id]=e;await put('ledger/'+id,e);return amount;
 }
@@ -207,7 +215,7 @@ function hero(pic,text){return `<div class="hero">${img(pic,'아빠')}<div class
 const back=(to='home',label='← 홈으로')=>`<button class="back" data-go="${to}">${label}</button>`;
 
 function render(){
-  const f={home,learn,meaning,spell,result,wordbook,rewards,dad,dadpanel}[view]||home;
+  const f={home,learn,meaning,spell,result,wordbook,rewards,dad,dadpanel,event}[view]||home;
   $('#app').innerHTML=f();window.scrollTo(0,0);
   const a=$('#app [autofocus]');if(a)a.focus();
 }
@@ -222,10 +230,11 @@ function home(){
   const tr=(ok,txt,amt)=>`<div class="${ok?'ok':''}"><b>${ok?'✓':'·'}</b>${txt}<span class="amt">${amt}</span></div>`;
   return head()+hero(A&&L&&M&&P?'great':'hello',msg)+attendCard(A,st)+`
   <div class="card"><h3 style="margin:0 0 10px">오늘 할 일</h3>
-  <div class="todo">${tr(A,'출석하기','+10원')}${tr(L,'새 단어 배우기','+50원')}${tr(M,'뜻 맞히기','최대 +50원')}${tr(P,'스펠링 쓰기','최대 +100원')}</div></div>
+  <div class="todo">${tr(A,'출석하기',`+${A?(S.ledger[today()+'-attend']?.amount||RULE.attend):attendAmt()}원`)}${tr(L,'새 단어 배우기','+50원')}${tr(M,'뜻 맞히기','최대 +50원')}${tr(P,'스펠링 쓰기','최대 +100원')}</div></div>
   <button class="big g" data-go="learn" ${done&&!L?'disabled':''}>${L?'오늘 단어 다시 보기':'START ▶ 단어 배우기'}</button>
   <button class="big y" data-go="${M?(P?'result':'spell'):'meaning'}" ${Q?'':'disabled'}>QUIZ ✎ 테스트</button>
   ${Q?'':'<p class="center muted" style="margin-top:-4px">단어를 하나 배우면 QUIZ가 열려요</p>'}
+  ${eventBtn()}
   <div class="row"><button class="big b" data-go="wordbook">WORD BOOK</button><button class="big p" data-go="rewards">REWARDS</button></div>
   <p class="center"><button class="ghost" data-go="dad">🔑 아빠 화면</button></p>`.replace('🔑 ','');
 }
@@ -236,8 +245,65 @@ function attendCard(A,st){
   for(let d=1;d<=n;d++){const k=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
     cells+=`<div class="${k===t?'td ':''}${attended(k)?'ck'+(k===t&&ctx.justAttended?' new':''):''}">${d}</div>`}
   return `<div class="card"><div class="row" style="margin-bottom:8px"><h3 style="margin:0">${m}월 출석부</h3><span class="muted" style="text-align:right">${st?`${st}일 연속 출석`:'오늘부터 연속 출석 시작!'}</span></div>
+  <p class="muted" style="margin:-4px 0 8px">이어서 출석하면 하루에 5원씩 더! (매달 1일에 10원부터 다시)</p>
   <div class="att">${cells}</div>
-  <button class="big r" style="margin-bottom:0" data-act="attend" ${A?'disabled':''}>${A?'오늘 출석 완료 ✓':'출석하기 (+10원)'}</button></div>`;
+  <button class="big r" style="margin-bottom:0" data-act="attend" ${A?'disabled':''}>${A?`오늘 출석 완료 ✓ (+${S.ledger[today()+'-attend']?.amount||RULE.attend}원)`:`출석하기 (+${attendAmt()}원)`}</button></div>`;
+}
+function eventBtn(){
+  const ev=S.events[today().slice(0,7)];
+  if(!isEventDay()){const d=nextEventDay();return `<p class="center muted">다음 월말 스펠링 이벤트: ${+d.slice(5,7)}월 ${+d.slice(8)}일 금요일</p>`}
+  if(!learned().length)return `<p class="center muted">오늘은 월말 스펠링 이벤트 날! 단어를 하나 배우면 열려요.</p>`;
+  if(ev?.done)return `<button class="big p" data-go="event">월말 이벤트 결과 보기 (+${evTotal(ev).toLocaleString('ko-KR')}원)</button>`;
+  return `<button class="big p" data-go="event" style="background:linear-gradient(90deg,#8a4fd6,#e2463f)">월말 스펠링 이벤트! (10문제 · 문제당 200원)</button>`;
+}
+const evTotal=ev=>ev.answers.filter(a=>a.ok).length*RULE.event;
+async function ensureEvent(){
+  const ym=today().slice(0,7);let ev=S.events[ym];if(ev)return ev;
+  const pool=[...new Set(learned().map(d=>d.wordIdx))];
+  ev={id:ym,date:today(),words:shuffle(pool).slice(0,RULE.eventN),answers:[],done:false};
+  S.events[ym]=ev;await put('events/'+ym,ev);return ev;
+}
+function event(){
+  if(!isEventDay()&&!S.events[today().slice(0,7)]){view='home';return home()}
+  const ev=S.events[today().slice(0,7)];
+  if(!ev){ensureEvent().then(render);return head()+'<p class="center">문제 준비 중...</p>'}
+  const n=ev.answers.length,N=ev.words.length;
+  if(ev.done||n>=N){const ok=ev.answers.filter(a=>a.ok).length;
+    return head()+hero(ok===N?'levelup':ok?'great':'cando',ok===N?'PERFECT! 다 맞혔어!':ok?`${N}문제 중 ${ok}개 맞혔어!`:'다음 달에 다시 도전하자!')+`<div class="card center">
+    <div class="muted">이벤트로 받은 돈</div><div class="money en">+${(ok*RULE.event).toLocaleString('ko-KR')}원</div></div>
+    <div class="card"><table><tr><th>#</th><th>뜻</th><th>정답</th><th>쓴 답</th></tr>${ev.answers.map((a,i)=>`<tr><td>${i+1}</td><td>${esc(W[a.w].m)}</td><td class="en">${esc(W[a.w].w)}</td><td class="en" style="color:${a.ok?'var(--grn)':'var(--red)'}">${a.ok?'✓':esc(a.input||'-')}</td></tr>`).join('')}</table></div>
+    <button class="big g" data-go="home">홈으로</button>`}
+  const w=W[ev.words[n]];const fb=ctx.fb;
+  if(!fb)startTimer(ev,n);
+  return head()+back()+hero('quiz',fb?(fb.ok?'정답! +200원':`${fb.timeout?'시간 끝! ':'아쉬워! '}정답은 ${esc(fb.w)}`):'월말 이벤트! 한 문제에 20초, 기회는 한 번씩이야.')+`<div class="card">
+    <div class="center" style="font-size:34px;line-height:1" aria-live="off"><span id="evt" class="en" style="color:var(--pur)">${fb?'':timeLeft(ev)}</span><span class="muted" style="font-size:15px"> ${fb?'':'초'}</span></div>
+    <div class="tries"><span>월말 스펠링 이벤트 · ${n+1} / ${N}</span><span>${(ev.answers.filter(a=>a.ok).length*RULE.event).toLocaleString('ko-KR')}원</span></div>
+    <div style="background:var(--sky2);border-radius:99px;height:10px;margin:8px 0;overflow:hidden"><div style="height:100%;width:${n/N*100}%;background:var(--pur)"></div></div>
+    <div class="mean center">${esc(w.m)} <span class="pos">${POS[w.p]}</span></div>
+    <p class="center" style="margin:4px 0"><button class="spk" data-act="say" data-t="${esc(w.w)}">▶ 발음 듣기</button></p>
+    <div class="blanks en">${'_ '.repeat(w.w.length)}</div>
+    <form id="evf"><input class="sp" id="evi" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="영어 철자" autofocus>
+    <button class="big p" type="submit">확인</button></form></div>`;
+}
+/* 한 문제당 20초. 시작 시각을 저장해서 새로고침해도 시간이 다시 늘지 않게 */
+let evTimer=null;
+const timeLeft=ev=>Math.max(0,Math.ceil(RULE.eventSec-(Date.now()-(ev.qStart||Date.now()))/1000));
+function startTimer(ev,n){
+  if(ev.qIdx!==n){ev.qIdx=n;ev.qStart=Date.now();put('events/'+ev.id,ev).catch(()=>{})}
+  clearInterval(evTimer);
+  evTimer=setInterval(()=>{if(view!=='event'||ctx.fb||ev.answers.length!==n){clearInterval(evTimer);return}
+    const t=timeLeft(ev),el=$('#evt');if(el)el.textContent=t;
+    if(t<=0){clearInterval(evTimer);submitEvent(true)}},250);
+}
+async function submitEvent(timeout){
+  if(busy)return;const ev=S.events[today().slice(0,7)];if(!ev||ev.done)return;
+  const n=ev.answers.length,wi=ev.words[n],w=W[wi];const v=($('#evi')?.value||'').trim().toLowerCase();if(!v&&!timeout)return;
+  if(!timeout&&timeLeft(ev)<=0)timeout=true;
+  busy=true;
+  try{const ok=v===w.w.toLowerCase();ev.answers.push({w:wi,ok,input:v});if(ev.answers.length>=ev.words.length){ev.done=true;ev.doneAt=Date.now()}
+    await put('events/'+ev.id,ev);if(ok)await give('ev'+(n+1),RULE.event,w.w);
+    clearInterval(evTimer);ctx.fb={ok,w:w.w,timeout:timeout&&!ok};render();setTimeout(()=>{ctx.fb=null;if(view==='event')render()},ok?900:1800);
+  }catch(e){toast('저장하지 못했어요. 다시 해 주세요.')}finally{busy=false}
 }
 function learn(){
   const t=tDay(),idx=t?.wordIdx??todayIdx(),w=W[idx];if(!w)return home();
@@ -399,7 +465,7 @@ function dadpanel(){
     <div class="card"><h3>기록 백업·가져오기</h3><p class="muted">백업은 모든 기록을 글자로 복사해요. 가져오기는 복사해 둔 기록을 붙여 넣어 합쳐요.</p>
     <div class="row"><button class="ghost" data-act="export">백업 복사</button><button class="ghost" data-act="import">가져오기</button></div></div>
     <div class="card"><h3>PIN 바꾸기</h3><button class="ghost" data-act="resetpin">새 PIN 정하기</button></div>
-    <div class="card"><h3>규칙</h3><p class="muted">출석 10원 · 배우기 50원 · 뜻 50/30/10원 · 스펠링 100/50/30원 · 하루 최대 210원 · 5,000원 단위 환급 · 날짜는 한국 시간 밤 12시에 바뀜(아이 기기 시계 기준)</p>
+    <div class="card"><h3>규칙</h3><p class="muted">출석 10원부터 연속이면 하루 5원씩 올라감(매월 1일 초기화) · 배우기 50원 · 뜻 50/30/10원 · 스펠링 100/50/30원 · 매달 마지막 금요일 스펠링 이벤트 10문제, 문제당 20초·200원(한 번씩) · 5,000원 단위 환급 · 날짜는 한국 시간 밤 12시에 바뀜(아이 기기 시계 기준)</p>
     <p class="muted">저장 위치: ${mode==='cloud'?'클라우드(아빠 계정)':'이 기기에만'}</p></div>`;
   }
   return head()+back('home','← 아이 화면으로')+`<h2>아빠 관리</h2>
@@ -429,7 +495,7 @@ async function act(el){
   }
   else if(a==='attend'){
     if(attended(today()))return;const d={...(tDay()||{}),date:today(),attended:true,attendedAt:Date.now()};
-    await saveDay(d);await give('attend',RULE.attend);ctx.justAttended=true;render();toast('출석 완료! +10원');
+    const amt=attendAmt();await saveDay(d);await give('attend',amt,monthRun(today())+1+'일 연속');ctx.justAttended=true;render();toast(`출석 완료! +${amt}원`);
   }
   else if(a==='pick'){
     const t=tDay(),q=t.meaning,i=+el.dataset.i,n=q.tries.length;if(q.done)return;
@@ -490,6 +556,7 @@ document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(g
   const a=e.target.closest('[data-act]');if(a)act(a)});
 document.addEventListener('submit',async e=>{e.preventDefault();
   if(e.target.id==='spf')return submitSpell();
+  if(e.target.id==='evf')return submitEvent();
   if(e.target.id==='nm'){S.settings={...(S.settings||{}),childName:$('#nmv').value.trim()};try{await put('game/settings',S.settings);toast('저장했어요.')}catch(err){toast('저장하지 못했어요.')}return render()}
   if(e.target.id==='adj'){const amt=parseInt($('#adjAmt').value,10),why=$('#adjWhy').value.trim();if(!amt||!why)return;
     const id='adj-'+Date.now();const x={id,date:today(),kind:'adjust',amount:amt,note:why,at:Date.now()};S.ledger[id]=x;
@@ -509,7 +576,8 @@ async function boot(){
   if(api){db=api;mode='cloud'}
   try{window.claude?.use?.('tts').then(t=>{tts=t}).catch(()=>{})}catch(e){}
   try{
-    const [d,l,q,g]=await Promise.all([loadAll('days'),loadAll('ledger'),loadAll('requests'),loadAll('game')]);
+    const [d,l,q,g,ev]=await Promise.all([loadAll('days'),loadAll('ledger'),loadAll('requests'),loadAll('game'),loadAll('events').catch(()=>[])]);
+    ev.forEach(x=>S.events[x.id]=x);
     d.forEach(x=>S.days[x.date]=x);l.forEach(x=>S.ledger[x.id]=x);q.forEach(x=>S.reqs[x.id]=x);S.settings=g.find(x=>x&&("pin" in x||"childName" in x))||null;
   }catch(e){console.error(e);if(mode==='firebase'){const denied=/permission/i.test(e.code||e.message||'');
     $('#app').innerHTML=`<div class="card center" style="margin-top:20vh"><p class="err">${denied?`이 계정(${esc(firebase.auth().currentUser?.email)})은 아직 허락되지 않았어요. 아빠에게 말해 주세요.`:'기록을 불러오지 못했어요. 인터넷을 확인하고 새로고침해 주세요.'}</p><button class="ghost" data-act="logout">다른 계정으로 로그인</button></div>`;return}
